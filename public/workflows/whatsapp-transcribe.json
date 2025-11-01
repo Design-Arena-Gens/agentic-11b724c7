@@ -1,0 +1,131 @@
+{
+  "name": "WhatsApp Audio ? Text (OpenAI Whisper)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp",
+        "responseMode": "responseNode",
+        "options": {
+          "responseData": {
+            "responseData": "",
+            "useJson": true
+          }
+        }
+      },
+      "id": "WebhookTrigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const body = items[0].json;\nconst entry = (body.entry || [])[0];\nconst change = entry && (entry.changes || [])[0];\nconst value = change && change.value;\nconst message = value && (value.messages || [])[0];\nif (!message) {\n  throw new Error('No WhatsApp message found in webhook payload');\n}\nconst from = message.from || value?.contacts?.[0]?.wa_id || '';\nconst mediaId = message?.audio?.id || message?.voice?.id || null;\nif (!mediaId) {\n  throw new Error('No audio mediaId found. Ensure message type is audio/voice.');\n}\nreturn [{ json: { mediaId, from } }];"
+      },
+      "id": "ExtractMediaId",
+      "name": "Extract mediaId",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "requestMethod": "GET",
+        "url": "=https://graph.facebook.com/v21.0/{{$json.mediaId}}",
+        "jsonParameters": true,
+        "options": {},
+        "headerParametersJson": "={\n  \"Authorization\": \"Bearer {{$env.WHATSAPP_TOKEN}}\"\n}"
+      },
+      "id": "GetMediaUrl",
+      "name": "Get Media URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "requestMethod": "GET",
+        "url": "={{$json.url}}",
+        "jsonParameters": false,
+        "responseFormat": "file",
+        "dataPropertyName": "data",
+        "options": {},
+        "headerParametersUi": {
+          "parameter": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.WHATSAPP_TOKEN}}"
+            }
+          ]
+        }
+      },
+      "id": "DownloadMedia",
+      "name": "Download Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "sendBinaryData": true,
+        "binaryPropertyName": "data",
+        "headerParametersUi": {
+          "parameter": [
+            { "name": "Authorization", "value": "=Bearer {{$env.OPENAI_API_KEY}}" }
+          ]
+        },
+        "options": {
+          "bodyContentType": "multipart-form-data",
+          "multipartFormData": {
+            "parameter": [
+              { "name": "model", "value": "whisper-1" }
+            ]
+          }
+        }
+      },
+      "id": "OpenAITranscribe",
+      "name": "Transcribe (OpenAI Whisper)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1240, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \n  \"text\": $json.text,\n  \"from\": $prevNode.output?.json?.from || ''\n}",
+        "responseCode": 200
+      },
+      "id": "Respond",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1500, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [ [ { "node": "Extract mediaId", "type": "main", "index": 0 } ] ]
+    },
+    "Extract mediaId": {
+      "main": [ [ { "node": "Get Media URL", "type": "main", "index": 0 } ] ]
+    },
+    "Get Media URL": {
+      "main": [ [ { "node": "Download Media", "type": "main", "index": 0 } ] ]
+    },
+    "Download Media": {
+      "main": [ [ { "node": "Transcribe (OpenAI Whisper)", "type": "main", "index": 0 } ] ]
+    },
+    "Transcribe (OpenAI Whisper)": {
+      "main": [ [ { "node": "Respond to Webhook", "type": "main", "index": 0 } ] ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "version": 2
+}
